@@ -19,6 +19,8 @@ void aes256_encrypt_sfs(unsigned char ctext0[16], unsigned char ctext1[16],
 				const unsigned char ptext0[16], const unsigned char ptext1[16],
 				const uint32_t rkeys[120]);
 
+/* The non-LUT schedules expand key0 for ptext0 and key1 for ptext1.
+ * Pass the same pointer twice to encrypt both blocks under one key. */
 /* Fully-fixsliced key schedule functions */
 void aes128_keyschedule_ffs(uint32_t rkeys[88], const unsigned char key0[16],
 				const unsigned char key1[16]);

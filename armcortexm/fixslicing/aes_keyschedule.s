@@ -26,29 +26,22 @@
     eor     \out0, \in0, \tmp, lsl \n
 .endm
 
-// The original Cortex-M key schedule fills both lanes from the first key.
-// Form both copies during the first SWAPMOVE and keep r1 and r12 live.
-.macro spread_key lo, hi
-    eor.w   r3, \lo, \lo, lsr #1
-    and.w   r3, r3, #0x55555555
-    eor.w   \hi, \lo, r3, lsl #1
-    eors    \lo, r3
-.endm
-
+// Interleave key0 (r4-r7) and key1 (r8-r11). Preserve both input pointers
+// in r1 and r2 for the second half of AES-256, and the output cursor in r12.
 .align 2
 pack_key:
-    spread_key r4, r8
-    spread_key r5, r9
-    spread_key r6, r10
-    spread_key r7, r11
-    swpmv   r0, r4, r5, r4, #0x33333333, #2, r3
+    swpmv   r8, r4, r8, r4, #0x55555555, #1, r3
+    swpmv   r9, r5, r9, r5, #0x55555555, #1, r3
+    swpmv   r10, r6, r10, r6, #0x55555555, #1, r3
+    swpmv   r11, r7, r11, r7, #0x55555555, #1, r3
+    swpmv   r7, r0, r7, r6, #0x33333333, #2, r3
+    swpmv   r6, r4, r5, r4, #0x33333333, #2, r3
     swpmv   r9, r5, r9, r8, #0x33333333, #2, r3
-    swpmv   r7, r8, r7, r6, #0x33333333, #2, r3
-    swpmv   r11, r2, r11, r10, #0x33333333, #2, r3
-    swpmv   r8, r4, r8, r4, #0x0f0f0f0f, #4, r3
-    swpmv   r10, r6, r7, r0, #0x0f0f0f0f, #4, r3
+    swpmv   r11, r8, r11, r10, #0x33333333, #2, r3
+    swpmv   r10, r6, r7, r6, #0x0f0f0f0f, #4, r3
     swpmv   r11, r7, r11, r9, #0x0f0f0f0f, #4, r3
-    swpmv   r9, r5, r2, r5, #0x0f0f0f0f, #4, r3
+    swpmv   r9, r5, r8, r5, #0x0f0f0f0f, #4, r3
+    swpmv   r8, r4, r0, r4, #0x0f0f0f0f, #4, r3
     bx      lr
 
 // The core preserves the round-key pointer in r12 and returns in lr.
@@ -177,11 +170,15 @@ inv_shiftrows_2:
 
 // r12 advances through the expanded keys. As in encryption, reserve two
 // words for the S-box to save r12 and lr, plus one word for alignment.
-.macro load_key_half
-    ldr     r4, [r1]
-    ldr     r5, [r1, #4]
-    ldr     r6, [r1, #8]
-    ldr     r7, [r1, #12]
+.macro load_key_half offset=0
+    ldr     r4, [r1, #\offset]
+    ldr     r5, [r1, #\offset+4]
+    ldr     r6, [r1, #\offset+8]
+    ldr     r7, [r1, #\offset+12]
+    ldr     r8, [r2, #\offset]
+    ldr     r9, [r2, #\offset+4]
+    ldr     r10, [r2, #\offset+8]
+    ldr     r11, [r2, #\offset+12]
     bl      pack_key
     stm.w   r12, {r4-r11}
 .endm
@@ -216,9 +213,8 @@ inv_shiftrows_2:
 
 .macro keys_256
     start_keys
-    add.w   r1, r1, #16
     add.w   r12, r12, #32
-    load_key_half
+    load_key_half 16
     bl      aes_fixslicing_sbox
     .irp plane, r11, r2, r0, r8, r7, r6
         eor.w   \plane, \plane, #0x300

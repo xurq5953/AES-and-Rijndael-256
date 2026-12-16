@@ -16,13 +16,20 @@
 @
 @ Frame after PUSH and SUB (byte offsets from the fixed SP)
 @   0..127   Four rows, eight planes each, most significant bit first
-@ 128..143   Three MixColumns temporaries and one word of padding
+@ 128..143   MixColumns spills and the last output plane on M4
 @ 144,148    Biased key cursor and its public stopping value
 @ 152..191   Saved output pointer, r4 through r11 and return address
-@ Pairs of narrow stack transfers keep later wide instructions aligned.
 
 .syntax unified
 .thumb
+@ GNU as: --defsym BSR_USE_M4F=1 selects the Cortex-M4F schedule.
+@ The M4F schedule needs FP access enabled on entry and uses s0-s9.
+.ifndef BSR_USE_M4F
+    .equ BSR_USE_M4F, 0
+.endif
+.if BSR_USE_M4F
+    .fpu fpv4-sp-d16
+.endif
 .text
 
 .macro swpmv out0, out1, in0, in1, m, n, tmp
@@ -269,7 +276,7 @@
     .endif
 .endm
 
-@ Planes 0 through 3 are contiguous even when planes 4 through 7 wrap.
+@ Load the first four planes of a row before packing.
 .macro load_low off
     ldr.n   r4, [sp, #(\off + 0)]
     ldr.n   r5, [sp, #(\off + 4)]
@@ -285,136 +292,93 @@
     ldr.w   r3, [r12, #(\off + 16)]
 .endm
 
-@ During initial packing the saved cursor already points to row 1.
-@ Store the previous row around two groups of key loads. Keep planes 0
-@ and 1 in r14 and r3 until the last load of each group on rows 1 and 2.
-.macro pack_next_row off
-    ldr.w   r12, [sp, #144]
-    .if \off == 96
+@ Save planes 1-7 of row 2 after SubBytes. Plane 0 is stored later,
+@ once its previous stack location is no longer live.
+.macro save_row2_tail
+.if BSR_USE_M4F
+    str.w   r3, [sp, #68]
+    str.w   r8, [sp, #80]
+    vmov    s5, r6
+    vmov    s6, r7
+    vmov    s7, r0
+    vmov    s8, r2
+    vmov    s9, r11
+.else
     str.n   r3, [sp, #68]
     str.n   r6, [sp, #72]
     str.w   r7, [sp, #76]
-    .else
-    str.n   r6, [sp, #(\off - 32 + 8)]
-    str.n   r7, [sp, #(\off - 32 + 12)]
-    .endif
-    str.w   r8, [sp, #(\off - 32 + 16)]
-    str.n   r0, [sp, #(\off - 32 + 20)]
-    str.n   r2, [sp, #(\off - 32 + 24)]
-    str.w   r11, [sp, #(\off - 32 + 28)]
-    load_low \off
-    ldr.w   r8, [sp, #(\off + 16)]
-    ldr.w   r9, [sp, #(\off + 20)]
-    ldr.w   r10, [sp, #(\off + 24)]
-    ldr.w   r11, [sp, #(\off + 28)]
-    ldr.w   r0, [r12, #(\off - 32 + 4)]
-    ldr.w   r1, [r12, #(\off - 32 + 8)]
-    ldr.w   r2, [r12, #(\off - 32 + 12)]
-    .if \off == 96
-    ldr.w   r3, [r12, #80]
-    .endif
-    str.w   r14, [sp, #(\off - 32)]
-    pack_planes
-    eor.w   r4, r0, r4
-    eor.w   r5, r1, r5
-    eor.w   r6, r2, r6
-    .if \off == 96
-    @ The last row advances the cursor to the next full round key.
-    eor.w   r7, r3, r7
-    ldr.w   r0, [r12, #84]
-    ldr.w   r1, [r12, #88]
-    ldr.w   r2, [r12, #92]
-    ldr.w   r3, [r12, #96]!
-    str.w   r12, [sp, #144]
-    eor.w   r8, r0, r8
-    eor.w   r9, r1, r9
-    eor.w   r10, r2, r10
-    eor.w   r11, r3, r11
-    .else
-    ldr.w   r0, [r12, #(\off - 32 + 16)]
-    ldr.w   r1, [r12, #(\off - 32 + 20)]
-    ldr.w   r2, [r12, #(\off - 32 + 24)]
-    ldr.w   r14, [r12, #(\off - 32 + 28)]
-    ldr.w   r12, [r12, #\off]
-    str.w   r3, [sp, #(\off - 32 + 4)]
-    eor.w   r7, r0, r7
-    eor.w   r8, r1, r8
-    eor.w   r9, r2, r9
-    eor.w   r10, r14, r10
-    eor.w   r11, r12, r11
-    .endif
-.endm
-
-@ All four rows use the same saved key cursor in the round loop.
-@ When loading row 1 or 2, finish each group of key loads with a store
-@ of the previous row's plane 4 or 7. Row 3 uses the cursor store instead
-@ of delaying plane 7 until the second group.
-.macro next_row off
-    ldr.w   r12, [sp, #144]
-    str.n   r1, [sp, #(\off - 32 + 0)]
-    str.n   r3, [sp, #(\off - 32 + 4)]
-    str.n   r6, [sp, #(\off - 32 + 8)]
-    str.n   r7, [sp, #(\off - 32 + 12)]
-    .if \off == 96
     str.w   r8, [sp, #80]
-    .endif
-    str.n   r0, [sp, #(\off - 32 + 20)]
-    str.n   r2, [sp, #(\off - 32 + 24)]
-    load_low \off
-    .if \off == 96
-    ldr.w   r8, [sp, #112]
-    .endif
-    .if \off == 64
-    @ MixColumns places row 2's last four planes in order 7,4,5,6.
-    ldr.w   r9, [sp, #88]
-    ldr.w   r10, [sp, #92]
-    ldr.w   r14, [sp, #80]
-    .else
-    ldr.w   r9, [sp, #(\off + 20)]
-    ldr.w   r10, [sp, #(\off + 24)]
-    ldr.w   r14, [sp, #(\off + 28)]
-    .endif
-    key_low \off
-    .if \off == 96
+    str.n   r0, [sp, #84]
+    str.n   r2, [sp, #88]
     str.w   r11, [sp, #92]
-    .else
-    str.w   r8, [sp, #(\off - 32 + 16)]
-    .endif
-.endm
-
-.macro key_high off
-    .if \off == 32
-    ldr.w   r8, [sp, #48]
-    .elseif \off == 64
-    ldr.w   r8, [sp, #84]
-    .endif
-    ldr.w   r0, [r12, #(\off + 20)]
-    ldr.w   r1, [r12, #(\off + 24)]
-    ldr.w   r2, [r12, #(\off + 28)]
-    .if \off == 96
-    @ Only row 3 advances the cursor. Preserve Z through SubBytes.
-    ldr.w   r3, [r12, #128]!
-    ldr.w   r11, [sp, #148]
-    str.w   r12, [sp, #144]
-    cmp.w   r12, r11
-    .else
-    ldr.w   r3, [r12, #(\off + 32)]
-    str.w   r11, [sp, #(\off - 32 + 28)]
-    .endif
+.endif
 .endm
 
 @ No MixColumns in the last round. The row rotation fits in the shifter
 @ of each EOR. With zero rotation prefer the destination as first operand.
 .macro final_row off, shift, pending
-    .if \off != 96
-    ldr.n   r1, [sp, #(\off + 0)]
-    ldr.n   r3, [sp, #(\off + 4)]
-    ldr.n   r6, [sp, #(\off + 8)]
-    ldr.n   r7, [sp, #(\off + 12)]
-    ldr.w   r8, [sp, #(\off + 16)]
-    ldr.n   r0, [sp, #(\off + 20)]
-    ldr.n   r2, [sp, #(\off + 24)]
-    ldr.w   r11, [sp, #(\off + 28)]
+    .if \off == 0
+.if BSR_USE_M4F
+    vmov    r3, s0
+    vmov    r7, s1
+    vmov    r8, s2
+    vmov    r11, s3
+    ldr.n   r1, [sp, #0]
+    ldr.n   r6, [sp, #8]
+    ldr.n   r0, [sp, #20]
+    ldr.n   r2, [sp, #24]
+.else
+    ldr.n   r1, [sp, #0]
+    ldr.n   r3, [sp, #4]
+    ldr.n   r6, [sp, #8]
+    ldr.n   r7, [sp, #12]
+    ldr.w   r8, [sp, #16]
+    ldr.n   r0, [sp, #20]
+    ldr.n   r2, [sp, #24]
+    ldr.w   r11, [sp, #28]
+.endif
+    .endif
+    .if \off == 32
+.if BSR_USE_M4F
+    vmov    r0, s4
+    ldr.n   r1, [sp, #32]
+    ldr.n   r3, [sp, #36]
+    ldr.n   r6, [sp, #40]
+    ldr.n   r7, [sp, #44]
+    ldr.w   r8, [sp, #48]
+    ldr.w   r2, [sp, #56]
+    ldr.w   r11, [sp, #60]
+.else
+    ldr.n   r1, [sp, #32]
+    ldr.n   r3, [sp, #36]
+    ldr.n   r6, [sp, #40]
+    ldr.n   r7, [sp, #44]
+    ldr.w   r8, [sp, #48]
+    ldr.n   r0, [sp, #52]
+    ldr.n   r2, [sp, #56]
+    ldr.w   r11, [sp, #60]
+.endif
+    .endif
+    .if \off == 64
+.if BSR_USE_M4F
+    vmov    r6, s5
+    vmov    r7, s6
+    vmov    r0, s7
+    vmov    r2, s8
+    vmov    r11, s9
+    ldr.n   r1, [sp, #64]
+    ldr.n   r3, [sp, #68]
+    ldr.w   r8, [sp, #80]
+.else
+    ldr.n   r1, [sp, #64]
+    ldr.n   r3, [sp, #68]
+    ldr.n   r6, [sp, #72]
+    ldr.n   r7, [sp, #76]
+    ldr.w   r8, [sp, #80]
+    ldr.n   r0, [sp, #84]
+    ldr.n   r2, [sp, #88]
+    ldr.w   r11, [sp, #92]
+.endif
     .endif
     ldr.w   r4, [r12, #(\off + 4)]
     ldr.w   r5, [r12, #(\off + 8)]
@@ -513,226 +477,668 @@ aes128_encrypt:
     eor.w   r11, r3, r11
 
     sub_bytes r14
-    pack_next_row 32
-    sub_bytes r14
-    pack_next_row 64
-    sub_bytes r14
-    pack_next_row 96
-    sub_bytes
-
-@ ShiftRows and MixColumns. The 92-XOR network starts from Xiang et al.,
-@ Optimizing Implementations of Linear Layers, Table 3. Each wire has a
-@ pending right rotation of 0, 8, 16 or 24 bits. The first input fixes
-@ the result's rotation. Rotate only the second input by the difference.
-@ The final rotations are consumed by AddRoundKey below.
-@
-@ Rows 0..2 enter at [sp, #0..95]. Row 3 is live in S-box output order.
-@ Leave row 0 in r4-r11 and rows 1..3 at [sp, #32..127]. Three temporary
-@ words suffice beyond the input/output rows. Loads and stores are grouped
-@ deliberately, including the key loads interleaved with the last stores.
-.align 2
-mixcolumns:
-    ldr.w   r5, [sp, #36]
-    ldr.w   r12, [sp, #0]
-    ldr.w   r9, [sp, #4]
-    ldr.w   r4, [sp, #32]
-    ldr.w   r10, [sp, #64]
-    str.w   r2, [sp, #128]
-    eor.w   r2, r5, r3, ror #16
-    eor.w   r1, r1, r12, ror #8
-    eor.w   r9, r3, r9, ror #8
-    eor.w   r3, r4, r10, ror #8
-    eor.w   r10, r12, r10, ror #16
-    eor.w   r14, r1, r2, ror #16
-    eor.w   r4, r14, r4, ror #16
-    eor.w   r12, r10, r9, ror #24
-    eor.w   r12, r12, r4, ror #24
-    eor.w   r14, r14, r12, ror #8
-    str.w   r12, [sp, #132]
-    ldr.w   r12, [sp, #68]
-    str.w   r14, [sp, #96]
-    eor.w   r12, r12, r5, ror #24
-    eor.w   r4, r4, r12, ror #24
-    eor.w   r5, r9, r5, ror #16
-    ldr.w   r14, [sp, #72]
-    str.w   r4, [sp, #64]
-    eor.w   r14, r14, r6, ror #8
-    eor.w   r5, r5, r14, ror #24
-    eor.w   r12, r12, r5, ror #8
-    eor.w   r4, r2, r4, ror #16
-    eor.w   r4, r4, r3
-    str.n   r4, [sp, #32]
-    ldr.n   r4, [sp, #40]
-    str.w   r5, [sp, #68]
-    eor.w   r6, r6, r4, ror #16
-    eor.w   r5, r12, r6, ror #8
-    ldr.w   r12, [sp, #8]
-    str.w   r5, [sp, #36]
-    eor.w   r14, r14, r12, ror #16
-    eor.w   r5, r5, r2, ror #24
-    eor.w   r4, r4, r14, ror #8
-    eor.w   r5, r5, r4, ror #24
-    str.w   r5, [sp, #100]
-    eor.w   r9, r5, r9, ror #8
-    eor.w   r2, r9, r6, ror #8
-    ldr.w   r9, [sp, #76]
-    ldr.n   r5, [sp, #44]
-    str.n   r2, [sp, #136]
-    eor.w   r9, r9, r5, ror #24
-    eor.w   r14, r14, r9
-    eor.w   r9, r9, r7, ror #8
-    ldr.w   r2, [sp, #12]
-    str.w   r14, [sp, #40]
-    eor.w   r5, r5, r2, ror #24
-    eor.w   r2, r2, r9, ror #16
-    eor.w   r12, r12, r5, ror #8
-    eor.w   r6, r6, r2, ror #8
-    eor.w   r14, r6, r14, ror #24
-    str.w   r14, [sp, #104]
-    eor.w   r14, r12, r6, ror #24
-    eor.w   r6, r4, r12, ror #24
-    eor.w   r12, r8, r1
-    ldr.w   r4, [sp, #16]
-    str.w   r14, [sp, #72]
-    eor.w   r7, r7, r12
-    eor.w   r7, r7, r4, ror #8
-    eor.w   r8, r8, r4, ror #8
-    eor.w   r2, r2, r7, ror #24
-    eor.w   r4, r4, r10
-    eor.w   r5, r4, r5, ror #8
-    eor.w   r9, r3, r9, ror #8
-    ldr.w   r14, [sp, #80]
-    str.w   r2, [sp, #108]
-    eor.w   r5, r5, r14, ror #16
-    eor.w   r7, r7, r5, ror #8
-    ldr.n   r2, [sp, #48]
-    str.n   r7, [sp, #76]
-    eor.w   r4, r4, r2, ror #8
-    eor.w   r7, r9, r4, ror #24
-    eor.w   r5, r5, r7, ror #8
-    eor.w   r8, r8, r14, ror #24
-    ldr.w   r9, [sp, #60]
-    ldr.w   r14, [sp, #28]
-    str.w   r5, [sp, #44]
-    eor.w   r5, r11, r10, ror #8
-    eor.w   r9, r9, r14, ror #24
-    eor.w   r10, r9, r10, ror #24
-    eor.w   r9, r9, r1, ror #16
-    eor.w   r2, r2, r8, ror #16
-    eor.w   r11, r14, r11, ror #24
-    eor.w   r14, r9, r5, ror #16
-    str.w   r14, [sp, #80]
-    ldr.w   r14, [sp, #92]
-    eor.w   r8, r8, r3, ror #16
-    eor.w   r9, r9, r14, ror #8
-    str.w   r9, [sp, #124]
-    eor.w   r1, r14, r1, ror #8
-    eor.w   r14, r11, r14, ror #16
-    eor.w   r3, r14, r3, ror #8
-    eor.w   r11, r10, r3, ror #24
-    ldr.w   r10, [sp, #20]
-    ldr.w   r9, [sp, #84]
-    str.w   r3, [sp, #60]
-    eor.w   r3, r10, r9, ror #16
-    eor.w   r0, r0, r10, ror #8
-    eor.w   r8, r9, r8, ror #8
-    eor.w   r4, r4, r3
-    eor.w   r12, r12, r0
-    eor.w   r10, r12, r4, ror #8
-    eor.w   r12, r2, r12, ror #16
-    ldr.w   r2, [sp, #52]
-    str.w   r12, [sp, #112]
-    eor.w   r8, r8, r2, ror #24
-    eor.w   r9, r0, r9, ror #24
-    eor.w   r3, r3, r2, ror #8
-    ldr.w   r12, [sp, #128]
-    str.w   r8, [sp, #48]
-    str.w   r10, [sp, #84]
-    eor.w   r8, r4, r8, ror #16
-    ldr.w   r4, [sp, #88]
-    ldr.w   r10, [sp, #56]
-    eor.w   r12, r12, r4, ror #24
-    eor.w   r0, r0, r12
-    eor.w   r4, r4, r10, ror #24
-    eor.w   r9, r9, r4, ror #24
-    eor.w   r1, r1, r4
-    eor.w   r2, r0, r2, ror #16
-    str.w   r9, [sp, #52]
-    ldr.w   r9, [sp, #24]
-    str.w   r2, [sp, #88]
-    eor.w   r14, r14, r9
-    eor.w   r12, r12, r9, ror #8
-    eor.w   r2, r10, r12, ror #16
-    eor.w   r10, r2, r14, ror #24
-    eor.w   r3, r3, r2, ror #8
-    eor.w   r10, r10, r11
-    eor.w   r14, r14, r1, ror #16
-    eor.w   r12, r12, r5
-    eor.w   r1, r1, r12, ror #8
-    eor.w   r12, r12, r11, ror #16
-    str.w   r14, [sp, #120]
-    eor.w   r9, r0, r3, ror #8
-    eor.w   r3, r3, r4, ror #16
-    @ Split the first key row into groups of three and five loads.
-    @ Finish each group with a pending MixColumns store.
-    ldr.w   r4, [sp, #132]
-    str.w   r12, [sp, #56]
     ldr.w   r12, [sp, #144]
-    ldr.w   r5, [sp, #136]
-    ldr.w   r0, [r12, #4]
+    str.n   r6, [sp, #8]
+.if BSR_USE_M4F
+    str.n   r2, [sp, #24]
+    vmov    s0, r3
+    vmov    s1, r7
+    vmov    s2, r8
+    vmov    s3, r11
+.else
+    str.n   r7, [sp, #12]
+    str.w   r8, [sp, #16]
+    str.n   r0, [sp, #20]
+    str.n   r2, [sp, #24]
+    str.w   r11, [sp, #28]
+.endif
+    ldr.n   r4, [sp, #32]
+    ldr.n   r5, [sp, #36]
+    ldr.n   r6, [sp, #40]
+    ldr.n   r7, [sp, #44]
+    ldr.w   r8, [sp, #48]
+    ldr.w   r9, [sp, #52]
+    ldr.w   r10, [sp, #56]
+    ldr.w   r11, [sp, #60]
+.if BSR_USE_M4F
+    ldr.w   r1, [r12, #4]
     ldr.w   r2, [r12, #8]
-    ldr.w   r14, [r12, #12]
-    str.w   r1, [sp, #92]
-    eor.w   r4, r0, r4
-    eor.w   r5, r2, r5, ror #16
-    eor.w   r6, r14, r6, ror #8
-    ldr.w   r0, [r12, #16]
+    ldr.w   r3, [r12, #12]
+    str.w   r14, [sp, #0]
+    pack_planes
+    eor.w   r4, r1, r4
+    eor.w   r5, r2, r5
+    eor.w   r6, r3, r6
+    ldr.w   r1, [r12, #16]
     ldr.w   r2, [r12, #20]
-    ldr.w   r14, [r12, #24]
-    ldr.w   r1, [r12, #28]
+    ldr.w   r3, [r12, #24]
+    ldr.w   r14, [r12, #28]
     ldr.w   r12, [r12, #32]
-    str.w   r3, [sp, #116]
-    eor.w   r7, r0, r7, ror #8
+    str.w   r0, [sp, #20]
+    eor.w   r7, r1, r7
     eor.w   r8, r2, r8
-    eor.w   r9, r14, r9, ror #24
-    eor.w   r10, r1, r10, ror #8
-    eor.w   r11, r12, r11, ror #8
-    sub_bytes
-
-    next_row 32
-    eor.w   r4, r0, r4, ror #8
-    eor.w   r5, r1, r5, ror #16
-    eor.w   r6, r2, r6, ror #16
-    eor.w   r7, r3, r7
-    key_high 32
-    eor.w   r8, r0, r8, ror #16
-    eor.w   r9, r1, r9, ror #24
-    eor.w   r10, r2, r10, ror #24
-    eor.w   r11, r3, r14
-    sub_bytes
-
-    next_row 64
-    eor.w   r4, r0, r4, ror #24
-    eor.w   r5, r1, r5, ror #24
+    eor.w   r9, r3, r9
+.else
+    ldr.w   r0, [r12, #4]
+    ldr.w   r1, [r12, #8]
+    ldr.w   r2, [r12, #12]
+    str.w   r14, [sp, #0]
+    pack_planes
+    eor.w   r4, r0, r4
+    eor.w   r5, r1, r5
     eor.w   r6, r2, r6
-    eor.w   r7, r3, r7, ror #24
-    key_high 64
-    eor.w   r8, r0, r8, ror #24
-    eor.w   r9, r1, r9, ror #24
-    eor.w   r10, r2, r10, ror #16
-    eor.w   r11, r3, r14, ror #8
-    sub_bytes
-
-    next_row 96
-    eor.w   r4, r0, r4, ror #24
-    eor.w   r5, r1, r5, ror #16
-    eor.w   r6, r2, r6, ror #24
+    ldr.w   r0, [r12, #16]
+    ldr.w   r1, [r12, #20]
+    ldr.w   r2, [r12, #24]
+    ldr.w   r14, [r12, #28]
+    ldr.w   r12, [r12, #32]
+    str.w   r3, [sp, #4]
+    eor.w   r7, r0, r7
+    eor.w   r8, r1, r8
+    eor.w   r9, r2, r9
+.endif
+    eor.w   r10, r14, r10
+    eor.w   r11, r12, r11
+    sub_bytes r14
+    ldr.w   r12, [sp, #144]
+    str.n   r6, [sp, #40]
+    str.n   r7, [sp, #44]
+    str.w   r8, [sp, #48]
+.if BSR_USE_M4F
+    str.w   r2, [sp, #56]
+    str.w   r11, [sp, #60]
+    vmov    s4, r0
+.else
+    str.n   r0, [sp, #52]
+    str.n   r2, [sp, #56]
+    str.w   r11, [sp, #60]
+.endif
+    ldr.n   r4, [sp, #64]
+    ldr.n   r5, [sp, #68]
+    ldr.n   r6, [sp, #72]
+    ldr.n   r7, [sp, #76]
+    ldr.w   r8, [sp, #80]
+    ldr.w   r9, [sp, #84]
+    ldr.w   r10, [sp, #88]
+    ldr.w   r11, [sp, #92]
+    ldr.w   r0, [r12, #36]
+    ldr.w   r1, [r12, #40]
+    ldr.w   r2, [r12, #44]
+    str.w   r14, [sp, #32]
+    pack_planes
+    eor.w   r4, r0, r4
+    eor.w   r5, r1, r5
+    eor.w   r6, r2, r6
+    ldr.w   r0, [r12, #48]
+    ldr.w   r1, [r12, #52]
+    ldr.w   r2, [r12, #56]
+    ldr.w   r14, [r12, #60]
+    ldr.w   r12, [r12, #64]
+    str.w   r3, [sp, #36]
+    eor.w   r7, r0, r7
+    eor.w   r8, r1, r8
+    eor.w   r9, r2, r9
+    eor.w   r10, r14, r10
+    eor.w   r11, r12, r11
+    sub_bytes r14
+    ldr.w   r12, [sp, #144]
+    save_row2_tail
+    ldr.n   r4, [sp, #96]
+    ldr.n   r5, [sp, #100]
+    ldr.n   r6, [sp, #104]
+    ldr.n   r7, [sp, #108]
+    ldr.w   r8, [sp, #112]
+    ldr.w   r9, [sp, #116]
+    ldr.w   r10, [sp, #120]
+    ldr.w   r11, [sp, #124]
+    ldr.w   r0, [r12, #68]
+    ldr.w   r1, [r12, #72]
+    ldr.w   r2, [r12, #76]
+    ldr.w   r3, [r12, #80]
+    str.w   r14, [sp, #64]
+    pack_planes
+    eor.w   r4, r0, r4
+    eor.w   r5, r1, r5
+    eor.w   r6, r2, r6
     eor.w   r7, r3, r7
-    key_high 96
-    eor.w   r8, r0, r8, ror #8
+    ldr.w   r0, [r12, #84]
+    ldr.w   r1, [r12, #88]
+    ldr.w   r2, [r12, #92]
+    ldr.w   r3, [r12, #96]!
+    str.w   r12, [sp, #144]
+    eor.w   r8, r0, r8
     eor.w   r9, r1, r9
     eor.w   r10, r2, r10
+    eor.w   r11, r3, r11
+    sub_bytes
+
+@ Both schedules use the same 88 XORs. Row 3 enters in registers.
+@ AddRoundKey for row 1 overlaps the last MixColumns transfers.
+@ Process rows 1, 0, 2, 3 so row 3 is ready for the next iteration.
+@ On M4F, s0-s9 hold input planes 1, 3, 4, 7, 13, 18, 19, 21, 22, 23.
+@ Plane 8*r + b denotes bit 7-b of row r. Keep paired narrow instructions
+@ together to preserve the alignment of subsequent wide instructions.
+.align 2
+mixcolumns:
+.if BSR_USE_M4F
+    ldr.w   r9, [sp, #0]
+    ldr.w   r12, [sp, #32]
+    ldr.n   r4, [sp, #64]
+    ldr.n   r5, [sp, #36]
+    ldr.w   r14, [sp, #68]
+    str.w   r11, [sp, #128]
+    eor.w   r10, r12, r9, ror #24
+    eor.w   r11, r12, r1, ror #16
+    eor.w   r12, r1, r4, ror #24
+    eor.w   r1, r5, r3, ror #16
+    eor.w   r14, r14, r5, ror #24
+    eor.w   r5, r9, r14, ror #16
+    eor.w   r9, r5, r12, ror #24
+    str.w   r9, [sp, #132]
+    eor.w   r9, r11, r1
+    eor.w   r5, r5, r9, ror #8
+    str.w   r5, [sp, #64]
+    vmov    r5, s0
+    eor.w   r3, r5, r3, ror #24
+    eor.w   r4, r3, r4, ror #16
+    eor.w   r9, r4, r9, ror #8
+    eor.w   r4, r4, r10, ror #8
+    str.n   r4, [sp, #96]
+    ldr.n   r4, [sp, #8]
+    str.w   r9, [sp, #0]
+    vmov    r9, s5
+    eor.w   r9, r4, r9, ror #16
+    eor.w   r4, r4, r6, ror #24
+    eor.w   r5, r4, r5
+    eor.w   r1, r9, r1, ror #8
+    eor.w   r14, r5, r14, ror #16
+    eors.n  r5, r1
+    str.n   r5, [sp, #68]
+    ldr.w   r5, [sp, #40]
+    str.w   r14, [sp, #100]
+    eor.w   r6, r6, r5, ror #16
+    eor.w   r14, r14, r6, ror #24
+    eor.w   r1, r14, r1
+    eor.w   r3, r14, r3
+    ldr.w   r14, [sp, #44]
+    str.w   r3, [sp, #4]
+    vmov    r3, s6
+    eor.w   r7, r14, r7, ror #16
+    eor.w   r4, r7, r4, ror #24
+    eor.w   r14, r14, r3, ror #8
+    eor.w   r5, r14, r5
+    eor.w   r9, r9, r5, ror #8
+    eor.w   r5, r5, r4
+    eor.w   r6, r9, r6, ror #24
+    str.w   r5, [sp, #72]
+    vmov    r5, s1
+    eor.w   r7, r7, r5, ror #24
+    eor.w   r3, r7, r3, ror #8
+    eor.w   r9, r9, r3, ror #8
+    eor.w   r4, r9, r4, ror #8
+    eor.w   r5, r10, r5, ror #24
+    eor.w   r7, r7, r8, ror #16
+    str.w   r9, [sp, #104]
+    ldr.w   r9, [sp, #48]
+    str.w   r4, [sp, #8]
+    vmov    r4, s2
+    eor.w   r8, r8, r9, ror #16
+    eor.w   r9, r9, r4, ror #24
+    eor.w   r5, r5, r9
+    eors.n  r3, r5
+    str.n   r3, [sp, #12]
+    eor.w   r3, r11, r8, ror #16
+    eor.w   r14, r14, r3
+    eor.w   r5, r14, r5
+    eor.w   r9, r3, r9
+    ldr.n   r3, [sp, #80]
+    str.n   r5, [sp, #108]
+    eor.w   r5, r3, r8, ror #8
+    eor.w   r8, r3, r12, ror #8
+    eor.w   r7, r7, r8, ror #8
+    ldr.n   r3, [sp, #20]
+    str.n   r7, [sp, #76]
+    eor.w   r14, r14, r7
+    vmov    r7, s4
+    eor.w   r3, r7, r3, ror #24
+    eor.w   r7, r7, r0, ror #16
+    eor.w   r9, r9, r7
+    eor.w   r4, r4, r5, ror #16
+    eor.w   r5, r10, r5, ror #8
+    eors.n  r5, r3
+    str.n   r5, [sp, #16]
+    eor.w   r5, r9, r5
+    str.w   r5, [sp, #112]
+    vmov    r5, s7
+    eor.w   r0, r5, r0, ror #8
+    eor.w   r8, r0, r8
+    eor.w   r9, r8, r9, ror #24
+    eor.w   r8, r8, r4, ror #16
+    ldr.w   r4, [sp, #24]
+    str.w   r8, [sp, #80]
+    vmov    r8, s8
+    eor.w   r4, r8, r4, ror #16
+    eor.w   r8, r2, r8, ror #24
+    eor.w   r5, r5, r8, ror #8
+    eor.w   r3, r5, r3, ror #24
+    eors.n  r0, r3
+    eors.n  r3, r4
+    str.n   r0, [sp, #84]
+    ldr.n   r0, [sp, #56]
+    str.w   r3, [sp, #116]
+    eor.w   r4, r4, r0, ror #24
+    eor.w   r2, r4, r2, ror #8
+    eor.w   r7, r2, r7, ror #24
+    eors.n  r5, r7
+    eors.n  r7, r3
+    ldr.n   r3, [sp, #128]
+    str.n   r5, [sp, #20]
+    vmov    r5, s3
+    eor.w   r5, r5, r3, ror #24
+    eor.w   r11, r11, r5, ror #24
+    eor.w   r4, r4, r10, ror #24
+    eor.w   r4, r11, r4, ror #8
+    eor.w   r10, r10, r3, ror #16
+    ldr.n   r3, [sp, #60]
+    str.n   r4, [sp, #120]
+    eor.w   r3, r3, r12, ror #16
+    eor.w   r5, r3, r5, ror #24
+    eors.n  r0, r5
+    str.n   r5, [sp, #92]
+    vmov    r5, s9
+    eor.w   r5, r11, r5, ror #8
+    eor.w   r0, r5, r0
+    eor.w   r12, r5, r12, ror #16
+    eor.w   r2, r2, r0, ror #24
+    eor.w   r10, r10, r12
+    eor.w   r5, r10, r8, ror #16
+    eors.n  r0, r5
+    eors.n  r5, r4
+    eor.w   r10, r3, r10
+    eor.w   r11, r10, r11
+    ldr.n   r3, [sp, #144]
+    str.n   r0, [sp, #24]
+    str.n   r5, [sp, #88]
+    ldr.n   r5, [r3, #40]
+    ldr.n   r4, [r3, #44]
+    ldr.n   r0, [r3, #60]
+    str.w   r10, [sp, #124]
+    eors.n  r5, r1
+    eors.n  r6, r4
+    eor.w   r10, r0, r2, ror #16
+    ldr.w   r8, [r3, #52]
+    ldr.n   r1, [r3, #56]
+    ldr.n   r2, [r3, #36]
+    ldr.n   r0, [r3, #48]
+    ldr.n   r4, [sp, #132]
+    ldr.w   r3, [r3, #64]
+    str.w   r11, [sp, #28]
+    eor.w   r8, r8, r9, ror #16
+    eor.w   r9, r1, r7, ror #16
+    eor.w   r4, r2, r4
+    eor.w   r7, r0, r14, ror #8
+    eor.w   r11, r3, r12, ror #8
+    @ SubBytes on row 1, followed by rows 0, 2 and 3.
+    sub_bytes
+    ldr.w   r12, [sp, #144]
+    str.n   r3, [sp, #36]
+    str.n   r6, [sp, #40]
+    str.n   r7, [sp, #44]
+    str.n   r2, [sp, #56]
+    str.w   r11, [sp, #60]
+    vmov    s4, r0
+    ldr.n   r4, [sp, #0]
+    ldr.n   r5, [sp, #4]
+    ldr.n   r6, [sp, #8]
+    ldr.n   r7, [sp, #12]
+    ldr.w   r9, [sp, #20]
+    ldr.w   r10, [sp, #24]
+    ldr.w   r14, [sp, #28]
+    ldr.w   r0, [r12, #4]
+    ldr.w   r2, [r12, #8]
+    ldr.w   r3, [r12, #12]
+    ldr.w   r11, [r12, #16]
+    str.w   r8, [sp, #48]
+    eors.n  r4, r0
+    eors.n  r5, r2
+    eor.w   r6, r3, r6
+    eor.w   r7, r11, r7, ror #8
+    ldr.w   r8, [sp, #16]
+    ldr.w   r0, [r12, #20]
+    ldr.w   r2, [r12, #24]
+    ldr.w   r3, [r12, #28]
+    ldr.w   r11, [r12, #32]
+    str.w   r1, [sp, #32]
+    eor.w   r8, r0, r8, ror #8
+    eor.w   r9, r2, r9, ror #16
+    eor.w   r10, r3, r10, ror #8
+    eor.w   r11, r11, r14, ror #8
+    sub_bytes
+    ldr.w   r12, [sp, #144]
+    str.n   r6, [sp, #8]
+    str.n   r2, [sp, #24]
+    vmov    s0, r3
+    vmov    s1, r7
+    vmov    s2, r8
+    vmov    s3, r11
+    ldr.n   r4, [sp, #64]
+    ldr.n   r5, [sp, #68]
+    ldr.n   r6, [sp, #72]
+    ldr.n   r7, [sp, #76]
+    ldr.w   r9, [sp, #84]
+    ldr.w   r10, [sp, #88]
+    ldr.w   r14, [sp, #92]
+    ldr.w   r2, [r12, #68]
+    ldr.w   r3, [r12, #72]
+    ldr.w   r8, [r12, #76]
+    ldr.w   r11, [r12, #80]
+    str.n   r0, [sp, #20]
+    eors.n  r4, r2
+    eor.w   r5, r3, r5
+    eor.w   r6, r8, r6, ror #8
+    eor.w   r7, r11, r7, ror #8
+    ldr.w   r8, [sp, #80]
+    ldr.w   r0, [r12, #84]
+    ldr.w   r2, [r12, #88]
+    ldr.w   r3, [r12, #92]
+    ldr.w   r11, [r12, #96]
+    str.w   r1, [sp, #0]
+    eor.w   r8, r0, r8, ror #16
+    eor.w   r9, r2, r9, ror #16
+    eor.w   r10, r3, r10, ror #8
+    eor.w   r11, r11, r14, ror #8
+    sub_bytes
+    ldr.w   r12, [sp, #144]
+    save_row2_tail
+    ldr.n   r4, [sp, #96]
+    ldr.n   r5, [sp, #100]
+    ldr.n   r6, [sp, #104]
+    ldr.n   r7, [sp, #108]
+    ldr.w   r8, [sp, #112]
+    ldr.w   r9, [sp, #116]
+    ldr.w   r10, [sp, #120]
+    ldr.w   r14, [sp, #124]
+    ldr.w   r0, [r12, #100]
+    ldr.w   r2, [r12, #104]
+    ldr.w   r3, [r12, #108]
+    ldr.w   r11, [r12, #112]
+    str.n   r1, [sp, #64]
+    eors.n  r4, r0
+    eors.n  r5, r2
+    eors.n  r6, r3
+    eor.w   r7, r11, r7, ror #8
+    ldr.w   r0, [r12, #116]
+    ldr.w   r1, [r12, #120]
+    ldr.w   r2, [r12, #124]
+    ldr.w   r3, [r12, #128]!
+    ldr.w   r11, [sp, #148]
+    str.w   r12, [sp, #144]
+    cmp.w   r12, r11
+    eor.w   r8, r0, r8, ror #8
+    eor.w   r9, r1, r9, ror #16
+    eor.w   r10, r2, r10, ror #8
     eor.w   r11, r3, r14, ror #8
+.else
+    ldr.w   r9, [sp, #36]
+    ldr.n   r5, [sp, #68]
+    ldr.n   r4, [sp, #4]
+    ldr.w   r12, [sp, #8]
+    ldr.w   r10, [sp, #72]
+    str.w   r11, [sp, #128]
+    eor.w   r11, r9, r3, ror #16
+    eor.w   r9, r9, r5, ror #8
+    eor.w   r5, r4, r3, ror #24
+    eor.w   r14, r12, r10, ror #16
+    eor.w   r10, r12, r6, ror #24
+    eor.w   r4, r4, r10
+    eor.w   r12, r14, r11, ror #8
+    eor.w   r3, r4, r9, ror #8
+    eor.w   r4, r4, r12
+    str.n   r4, [sp, #68]
+    ldr.n   r4, [sp, #40]
+    str.w   r3, [sp, #104]
+    eor.w   r6, r6, r4, ror #16
+    eor.w   r3, r3, r6, ror #24
+    eor.w   r12, r12, r3
+    eor.w   r3, r5, r3
+    str.w   r12, [sp, #132]
+    ldr.w   r12, [sp, #0]
+    str.w   r3, [sp, #4]
+    eor.w   r3, r12, r9, ror #8
+    ldr.w   r9, [sp, #32]
+    str.w   r3, [sp, #136]
+    eor.w   r12, r12, r9, ror #8
+    eor.w   r9, r9, r1, ror #16
+    eor.w   r11, r9, r11
+    eor.w   r3, r3, r11, ror #8
+    str.n   r3, [sp, #96]
+    ldr.n   r3, [sp, #64]
+    eor.w   r1, r3, r1, ror #8
+    eor.w   r5, r5, r3, ror #16
+    eor.w   r3, r12, r5
+    eor.w   r5, r5, r11, ror #8
+    ldr.w   r11, [sp, #44]
+    str.n   r3, [sp, #100]
+    ldr.n   r3, [sp, #76]
+    str.w   r5, [sp, #0]
+    eor.w   r7, r11, r7, ror #16
+    eor.w   r5, r10, r7, ror #8
+    eor.w   r11, r11, r3, ror #8
+    eor.w   r10, r4, r11
+    eor.w   r4, r14, r10, ror #8
+    eor.w   r10, r5, r10, ror #8
+    ldr.w   r14, [sp, #12]
+    str.w   r10, [sp, #72]
+    eor.w   r10, r4, r6, ror #24
+    eor.w   r7, r14, r7, ror #8
+    eor.w   r3, r7, r3, ror #16
+    eors.n  r4, r3
+    ldr.n   r6, [sp, #48]
+    str.n   r4, [sp, #108]
+    eors.n  r5, r4
+    ldr.n   r4, [sp, #16]
+    str.n   r5, [sp, #8]
+    eor.w   r5, r6, r8, ror #16
+    eor.w   r6, r6, r4, ror #24
+    eor.w   r14, r14, r12
+    eor.w   r14, r14, r6, ror #8
+    eor.w   r3, r3, r14
+    eor.w   r8, r7, r8, ror #24
+    ldr.n   r7, [sp, #80]
+    str.n   r3, [sp, #12]
+    eor.w   r3, r5, r9
+    eor.w   r11, r11, r3
+    eor.w   r14, r14, r11, ror #8
+    eor.w   r5, r7, r5, ror #24
+    eor.w   r7, r7, r1
+    eor.w   r8, r7, r8, ror #16
+    eor.w   r11, r8, r11, ror #24
+    eors.n  r3, r6
+    ldr.n   r6, [sp, #20]
+    str.w   r14, [sp, #112]
+    ldr.w   r14, [sp, #52]
+    str.w   r8, [sp, #76]
+    eor.w   r6, r6, r14, ror #8
+    eor.w   r14, r0, r14, ror #16
+    eor.w   r8, r3, r14, ror #16
+    eor.w   r3, r12, r5, ror #16
+    eor.w   r3, r6, r3
+    eor.w   r4, r5, r4, ror #16
+    ldr.n   r5, [sp, #84]
+    str.n   r3, [sp, #16]
+    eor.w   r3, r3, r8, ror #8
+    eor.w   r0, r5, r0, ror #8
+    eor.w   r7, r7, r0
+    eor.w   r8, r7, r8, ror #24
+    eors.n  r7, r4
+    ldr.n   r4, [sp, #24]
+    str.n   r3, [sp, #116]
+    ldr.n   r3, [sp, #88]
+    str.w   r7, [sp, #80]
+    eor.w   r7, r3, r4, ror #16
+    eor.w   r4, r3, r2, ror #8
+    eor.w   r5, r4, r5
+    eor.w   r6, r5, r6, ror #16
+    eors.n  r0, r6
+    ldr.n   r3, [sp, #128]
+    str.n   r0, [sp, #84]
+    eors.n  r6, r7
+    ldr.n   r0, [sp, #56]
+    str.n   r6, [sp, #120]
+    eor.w   r7, r7, r0, ror #24
+    eor.w   r2, r7, r2, ror #8
+    eor.w   r14, r14, r2, ror #24
+    eor.w   r5, r5, r14, ror #8
+    eor.w   r14, r14, r6, ror #24
+    ldr.n   r6, [sp, #28]
+    str.n   r5, [sp, #20]
+    eor.w   r6, r6, r3, ror #24
+    eor.w   r9, r9, r6, ror #24
+    eor.w   r7, r7, r12, ror #16
+    eor.w   r7, r7, r9, ror #24
+    ldr.n   r5, [sp, #60]
+    str.n   r7, [sp, #124]
+    eor.w   r5, r1, r5, ror #24
+    eor.w   r6, r5, r6, ror #16
+    eor.w   r0, r6, r0, ror #24
+    eor.w   r12, r3, r12, ror #8
+    ldr.n   r3, [sp, #92]
+    str.n   r6, [sp, #92]
+    eor.w   r3, r3, r9, ror #24
+    eors.n  r0, r3
+    eors.n  r3, r1
+    eor.w   r2, r0, r2
+    eor.w   r6, r3, r12, ror #8
+    eors.n  r4, r6
+    eors.n  r0, r4
+    ldr.w   r12, [sp, #136]
+    str.w   r0, [sp, #24]
+    eor.w   r12, r1, r12, ror #16
+    eors.n  r7, r4
+    eors.n  r6, r5
+    eor.w   r9, r9, r6, ror #8
+    ldr.n   r1, [sp, #144]
+    str.n   r7, [sp, #88]
+    ldr.n   r5, [r1, #44]
+    ldr.n   r7, [r1, #60]
+    ldr.n   r4, [r1, #52]
+    str.n   r6, [sp, #140]
+    eor.w   r6, r5, r10
+    eor.w   r10, r7, r2, ror #16
+    eor.w   r8, r4, r8, ror #16
+    ldr.n   r7, [r1, #40]
+    ldr.n   r4, [r1, #56]
+    ldr.n   r0, [r1, #36]
+    ldr.n   r2, [r1, #48]
+    ldr.n   r5, [sp, #132]
+    ldr.n   r1, [r1, #64]
+    str.w   r9, [sp, #28]
+    eor.w   r5, r7, r5
+    eor.w   r9, r4, r14, ror #24
+    eor.w   r4, r0, r12, ror #16
+    eor.w   r7, r2, r11, ror #16
+    eor.w   r11, r1, r3, ror #16
+    @ SubBytes on row 1, followed by rows 0, 2 and 3.
+    sub_bytes
+    ldr.w   r12, [sp, #144]
+    str.n   r3, [sp, #36]
+    str.n   r6, [sp, #40]
+    str.n   r7, [sp, #44]
+    str.n   r0, [sp, #52]
+    str.w   r2, [sp, #56]
+    str.w   r11, [sp, #60]
+    ldr.n   r4, [sp, #0]
+    ldr.n   r5, [sp, #4]
+    ldr.n   r6, [sp, #8]
+    ldr.n   r7, [sp, #12]
+    ldr.w   r9, [sp, #20]
+    ldr.w   r10, [sp, #24]
+    ldr.w   r14, [sp, #28]
+    ldr.w   r0, [r12, #4]
+    ldr.w   r2, [r12, #8]
+    ldr.w   r3, [r12, #12]
+    ldr.w   r11, [r12, #16]
+    str.w   r8, [sp, #48]
+    eors.n  r4, r0
+    eors.n  r5, r2
+    eor.w   r6, r3, r6
+    eor.w   r7, r11, r7
+    ldr.w   r8, [sp, #16]
+    ldr.w   r0, [r12, #20]
+    ldr.w   r2, [r12, #24]
+    ldr.w   r3, [r12, #28]
+    ldr.w   r11, [r12, #32]
+    str.w   r1, [sp, #32]
+    eor.w   r8, r0, r8
+    eor.w   r9, r2, r9, ror #16
+    eor.w   r10, r3, r10, ror #16
+    eor.w   r11, r11, r14, ror #8
+    sub_bytes
+    ldr.w   r12, [sp, #144]
+    str.n   r3, [sp, #4]
+    str.n   r6, [sp, #8]
+    str.n   r7, [sp, #12]
+    str.n   r0, [sp, #20]
+    str.w   r2, [sp, #24]
+    str.w   r11, [sp, #28]
+    ldr.n   r4, [sp, #96]
+    ldr.n   r5, [sp, #68]
+    ldr.n   r6, [sp, #72]
+    ldr.n   r7, [sp, #76]
+    ldr.w   r9, [sp, #84]
+    ldr.w   r10, [sp, #88]
+    ldr.w   r14, [sp, #92]
+    ldr.w   r0, [r12, #68]
+    ldr.w   r2, [r12, #72]
+    ldr.w   r3, [r12, #76]
+    ldr.w   r11, [r12, #80]
+    str.w   r8, [sp, #16]
+    eors.n  r4, r0
+    eors.n  r5, r2
+    eor.w   r6, r3, r6
+    eor.w   r7, r11, r7, ror #16
+    ldr.w   r8, [sp, #80]
+    ldr.w   r0, [r12, #84]
+    ldr.w   r2, [r12, #88]
+    ldr.w   r3, [r12, #92]
+    ldr.w   r11, [r12, #96]
+    str.w   r1, [sp, #0]
+    eor.w   r8, r0, r8, ror #16
+    eor.w   r9, r2, r9, ror #16
+    eor.w   r10, r3, r10, ror #16
+    eor.w   r11, r11, r14, ror #16
+    sub_bytes
+    ldr.w   r12, [sp, #144]
+    save_row2_tail
+    ldr.n   r4, [sp, #100]
+    ldr.n   r5, [sp, #104]
+    ldr.n   r6, [sp, #108]
+    ldr.n   r7, [sp, #112]
+    ldr.w   r8, [sp, #116]
+    ldr.w   r9, [sp, #120]
+    ldr.w   r10, [sp, #124]
+    ldr.w   r14, [sp, #140]
+    ldr.w   r0, [r12, #100]
+    ldr.w   r2, [r12, #104]
+    ldr.w   r3, [r12, #108]
+    ldr.w   r11, [r12, #112]
+    str.n   r1, [sp, #64]
+    eors.n  r4, r0
+    eors.n  r5, r2
+    eors.n  r6, r3
+    eor.w   r7, r11, r7
+    ldr.w   r0, [r12, #116]
+    ldr.w   r1, [r12, #120]
+    ldr.w   r2, [r12, #124]
+    ldr.w   r3, [r12, #128]!
+    ldr.w   r11, [sp, #148]
+    str.w   r12, [sp, #144]
+    cmp.w   r12, r11
+    eor.w   r8, r0, r8
+    eor.w   r9, r1, r9, ror #16
+    eor.w   r10, r2, r10, ror #16
+    eor.w   r11, r3, r14, ror #16
+.endif
     sub_bytes r1, .w
     bne.w   mixcolumns
 
