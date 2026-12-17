@@ -38,6 +38,7 @@
 * r10 = b_30 b_62 b_94 b_126 || ... || b_6 b_38 b_70 b_102
 * r11 = b_31 b_63 b_95 b_127 || ... || b_7 b_39 b_71 b_103
 ******************************************************************************/
+.section .text.aes_pack_first_round,"ax",%progbits
 .align 2
 pack_first_round:
     swpmv   r8, r4, r8, r4, #0x55555555, #1, r3
@@ -53,7 +54,7 @@ pack_first_round:
     swpmv   r11, r7, r11, r9, #0x0f0f0f0f, #4, r3
     swpmv   r9, r5, r2, r5, #0x0f0f0f0f, #4, r3
     ldr.w   r12, [sp, #56]           // fifth argument, round-key pointer
-    b       ark_sbox
+    b.w     ark_sbox
 
 // MixColumns in the four fixsliced representations. R rotates every byte
 // right by k bits, then rotates the word right by 8. For plane i (MSB first)
@@ -143,6 +144,7 @@ pack_first_round:
 
 // Every MixColumns is immediately followed by AddRoundKey and SubBytes.
 // Fall through on the most frequent path, including all even SFS rounds.
+.section .text.aes_mc0_ark_sbox,"ax",%progbits
 .align 2
 mixcolumns_0:
     mc_0_2  6, 0x3f3f3f3f, 0xc0c0c0c0
@@ -285,6 +287,7 @@ aes_fixslicing_sbox:
 .size aes_fixslicing_sbox, .-aes_fixslicing_sbox
 
 // k = 4. R squared is a word rotation by 16 bits.
+.section .text.aes_ffs_mc1,"ax",%progbits
 .align 2
 mixcolumns_1:
     eor.w   r5, r7, r7, ror #24
@@ -337,12 +340,13 @@ mixcolumns_1:
     eor.w   r10, r0, r2
     eor.w   r2, r2, r11, ror #16
     eor.w   r11, r2, r3, ror #20
-    b       ark_sbox
+    b.w     ark_sbox
 
+.section .text.aes_ffs_mc2,"ax",%progbits
 .align 2
 mixcolumns_2:
     mc_0_2  2, 0x03030303, 0xfcfcfcfc
-    b       ark_sbox
+    b.w     ark_sbox
 
 // Swap the two nibbles of each odd byte to apply ShiftRows twice.
 .macro double_shiftrows
@@ -356,12 +360,8 @@ mixcolumns_2:
     swpmv   r11, r11, r11, r11, #0x0f000f00, #4, r4
 .endm
 
-// In SFS odd rounds, apply the permutation and enter the k = 0 map.
-.align 2
-sfs_mixcolumns_3:
-    double_shiftrows
 // k = 0. All row rotations are free as second operands of EOR.
-mixcolumns_3:
+.macro mc_3
     eor.w   r11, r2, r11, ror #16
     eor.w   r5, r7, r7, ror #8
     eor.w   r10, r5, r7, ror #16
@@ -388,7 +388,19 @@ mixcolumns_3:
     eor.w   r10, r10, r1, ror #16
     eors    r2, r1
     eor.w   r11, r2, r10
-    b       ark_sbox
+    b.w     ark_sbox
+.endm
+
+.section .text.aes_sfs_mc3,"ax",%progbits
+.align 2
+sfs_mixcolumns_3:
+    double_shiftrows
+    mc_3
+
+.section .text.aes_ffs_mc3,"ax",%progbits
+.align 2
+mixcolumns_3:
+    mc_3
 
 // Save the two destinations and the AAPCS callee-saved registers.
 // Two words for r12 and lr plus alignment put the fifth argument at SP+56.
@@ -418,6 +430,7 @@ mixcolumns_3:
     bl      sfs_mixcolumns_3
 .endm
 
+.section .text.aes256_encrypt_sfs,"ax",%progbits
 .global aes256_encrypt_sfs
 .type   aes256_encrypt_sfs,%function
 .align 2
@@ -426,8 +439,10 @@ aes256_encrypt_sfs:
     .rept 6
         sfs_pair
     .endr
-    b       .Llast_round
+    b.w     .Llast_round
+.size aes256_encrypt_sfs, .-aes256_encrypt_sfs
 
+.section .text.aes128_encrypt_sfs,"ax",%progbits
 .global aes128_encrypt_sfs
 .type   aes128_encrypt_sfs,%function
 .align 2
@@ -436,8 +451,10 @@ aes128_encrypt_sfs:
     .rept 4
         sfs_pair
     .endr
-    b       .Llast_round
+    b.w     .Llast_round
+.size aes128_encrypt_sfs, .-aes128_encrypt_sfs
 
+.section .text.aes256_encrypt_ffs,"ax",%progbits
 .global aes256_encrypt_ffs
 .type   aes256_encrypt_ffs,%function
 .align 2
@@ -446,8 +463,10 @@ aes256_encrypt_ffs:
     .rept 3
         ffs_group
     .endr
-    b       .Llast_round
+    b.w     .Llast_round
+.size aes256_encrypt_ffs, .-aes256_encrypt_ffs
 
+.section .text.aes128_encrypt_ffs,"ax",%progbits
 .global aes128_encrypt_ffs
 .type   aes128_encrypt_ffs,%function
 .align 2
@@ -456,7 +475,11 @@ aes128_encrypt_ffs:
     .rept 2
         ffs_group
     .endr
+    b.w     .Llast_round
+.size aes128_encrypt_ffs, .-aes128_encrypt_ffs
 
+.section .text.aes_last_round,"ax",%progbits
+.align 2
 .Llast_round:
     bl      mixcolumns_0
     double_shiftrows

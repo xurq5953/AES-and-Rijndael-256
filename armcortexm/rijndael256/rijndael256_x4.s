@@ -14,7 +14,7 @@
 .if BSR_USE_M4F
     .fpu fpv4-sp-d16
 .endif
-.text
+.section .text.rijndael256_encrypt_x4,"ax",%progbits
 
 @ Frame after PUSH and SUB (byte offsets from the fixed SP)
 @   0..127   Four rows, eight planes each, most significant bit first
@@ -1115,6 +1115,7 @@ rijndael256_encrypt_x4:
 @ Pair even and odd columns before this transpose. Unused high nibbles
 @ never contribute to an active column. Scratch occupies bytes 1440..1919
 @ of the caller's output. There is no extra key buffer on the stack.
+.section .text.rijndael256_slice_key_x4,"ax",%progbits
 .balign 4
 .Lslice_key:
     swpmv   r7, r8, r4, r8, #0x55555555, 1, r7
@@ -1217,6 +1218,7 @@ rijndael256_encrypt_x4:
     finish  r4, r1, r2, 0
 .endm
 
+.section .text.rijndael256_advance4_x4,"ax",%progbits
 .balign 4
 .Lfirst_half:
     key_sub_word
@@ -1231,6 +1233,7 @@ rijndael256_encrypt_x4:
     add.w   r12, r12, #32
     ldr.w   pc, [sp, #4]
 
+.section .text.rijndael256_advance6_x4,"ax",%progbits
 .balign 4
 .Ladvance6:
     key_sub_word
@@ -1239,6 +1242,7 @@ rijndael256_encrypt_x4:
 
 @ The two adjacent SubWord operations share the saved cursor and
 @ return address. The first group starts at the second operation.
+.section .text.rijndael256_advance8_x4,"ax",%progbits
 .balign 4
 .Lfirst8:
     strd    r12, lr, [sp, #0]
@@ -1258,6 +1262,7 @@ rijndael256_encrypt_x4:
 
 @ Four groups of six columns fill three round keys. The first three
 @ groups reside in memory and the fourth is still live in r4-r11.
+.section .text.rijndael256_join6_x4,"ax",%progbits
 .balign 4
 .Ljoin6:
     sub.w   r12, r12, #64
@@ -1292,6 +1297,7 @@ rijndael256_encrypt_x4:
     .endr
 .endm
 
+.section .text.rijndael256_keyschedule_128_x4,"ax",%progbits
 .balign 4
 .global rijndael256_keyschedule_128_x4
 .type rijndael256_keyschedule_128_x4,%function
@@ -1339,9 +1345,10 @@ rijndael256_keyschedule_128_x4:
     advance .Lfirst_half, 0xc5, 1
     stmia.w r12!, {r4-r11}
     sub.w   r12, r12, #480
-    b       .Lspread
+    b.w     .Lspread
 .size rijndael256_keyschedule_128_x4, .-rijndael256_keyschedule_128_x4
 
+.section .text.rijndael256_keyschedule_192_x4,"ax",%progbits
 .balign 4
 .global rijndael256_keyschedule_192_x4
 .type rijndael256_keyschedule_192_x4,%function
@@ -1399,9 +1406,10 @@ rijndael256_keyschedule_192_x4:
     advance .Ladvance6, 0x63
     bl      .Ljoin6
     sub.w   r12, r12, #480
-    b       .Lspread
+    b.w     .Lspread
 .size rijndael256_keyschedule_192_x4, .-rijndael256_keyschedule_192_x4
 
+.section .text.rijndael256_keyschedule_256_x4,"ax",%progbits
 .balign 4
 .global rijndael256_keyschedule_256_x4
 .type rijndael256_keyschedule_256_x4,%function
@@ -1447,7 +1455,7 @@ rijndael256_keyschedule_256_x4:
     finish_group
     stmia.w r12!, {r4-r11}
     sub.w   r12, r12, #480
-    @ Fall through to the common output path.
+    b.w     .Lspread
 .size rijndael256_keyschedule_256_x4, .-rijndael256_keyschedule_256_x4
 
 @ Take row r at bit 4*c+r. After masking, (x << 4) - x expands
@@ -1469,6 +1477,7 @@ rijndael256_keyschedule_256_x4:
     str.w   \x, [r1, #(\off + 96)]
 .endm
 
+.section .text.rijndael256_spread_x4,"ax",%progbits
 .balign 4
 .Lspread:
     sub.w   r1, r12, #1440

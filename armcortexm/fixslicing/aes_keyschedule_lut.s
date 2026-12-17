@@ -17,6 +17,7 @@
 /******************************************************************************
 * LUT of the AES S-box.
 ******************************************************************************/
+.section .rodata.aes_fixslicing_lut,"a",%progbits
 .align 2
 .type AES_Sbox_compact,%object
 AES_Sbox_compact:
@@ -36,12 +37,14 @@ AES_Sbox_compact:
     .word   0x66b53e70, 0x0ef60348, 0xb9573561, 0x9e1dc186
     .word   0x1198f8e1, 0x948ed969, 0xe9871e9b, 0xdf2855ce
     .word   0x0d89a18c, 0x6842e6bf, 0x0f2d9941, 0x16bb54b0
+.size AES_Sbox_compact, .-AES_Sbox_compact
 
 /******************************************************************************
 * Round function of the AES-128 key expansion.
 * Note that it expects r2 to contain the corresponding round constant and r3 to
 * contain the S-box address.
 ******************************************************************************/
+.section .text.aes128_lut_round,"ax",%progbits
 .align 2
 aes128_keyschedule_rfunc:
     movw    r1, #0xfc
@@ -84,6 +87,7 @@ aes128_keyschedule_rfunc:
 * Operates slightly differently than 'aes128_keyschedule_rfunc' as 8 words have
 * to be maintained in registers (instead of 4).
 ******************************************************************************/
+.section .text.aes256_lut_round,"ax",%progbits
 .align 2
 aes256_keyschedule_rfunc_0:
     eor     r4, r2                  // adds the first rconst
@@ -160,6 +164,7 @@ aes256_keyschedule_rfunc_1:
 * Packing routine. Note that it is the same as the one used in the encryption
 * function so some code size could be saved by merging the two files.
 ******************************************************************************/
+.section .text.aes_lut_pack,"ax",%progbits
 .align 2
 packing_rkey:
     eor     r12, r8, r8, lsr #1     // SWAPMOVE(r8, r4, 0x55555555, 1) ....
@@ -223,6 +228,7 @@ packing_rkey:
 /******************************************************************************
 * Applies ShiftRows^(-1) on a round key to match fully/semi-fixslicing.
 ******************************************************************************/
+.section .text.aes_lut_inv_sr1,"ax",%progbits
 .align 2
 inv_shiftrows_1:
     and     r8, r4, #0xff
@@ -258,6 +264,7 @@ inv_shiftrows_1:
 /******************************************************************************
 * Applies ShiftRows^(-2) on a round key to match full-fixslicing.
 ******************************************************************************/
+.section .text.aes_lut_inv_sr2,"ax",%progbits
 .align 2
 inv_shiftrows_2:
     movw    r12, #0xff00
@@ -275,6 +282,7 @@ inv_shiftrows_2:
 /******************************************************************************
 * Applies ShiftRows^(-3) on a round key to match fully-fixslicing.
 ******************************************************************************/
+.section .text.aes_lut_inv_sr3,"ax",%progbits
 .align 2
 inv_shiftrows_3:
     and     r8, r4, #0xff
@@ -313,6 +321,7 @@ inv_shiftrows_3:
 * Note that the round keys also include the NOTs omitted in the S-box. 
 ******************************************************************************/
 @ void aes128_keyschedule_ffs_lut(u32* rkeys, const u8* key);
+.section .text.aes128_keyschedule_ffs_lut,"ax",%progbits
 .global aes128_keyschedule_ffs_lut
 .type   aes128_keyschedule_ffs_lut,%function
 .align 2
@@ -322,7 +331,8 @@ aes128_keyschedule_ffs_lut:
     ldr     r5, [r1, #4]
     ldr     r6, [r1, #8]
     ldr     r7, [r1, #12]
-    adr     r3, AES_Sbox_compact        // load the sbox LUT address in r3
+    movw    r3, #:lower16:AES_Sbox_compact
+    movt    r3, #:upper16:AES_Sbox_compact
     movw    r2, #0x01                   // 1st const
     bl      aes128_keyschedule_rfunc    // 1st round
     movw    r2, #0x02                   // 2nd rconst
@@ -416,6 +426,7 @@ aes128_keyschedule_ffs_lut:
 * Note that the round keys also include the NOTs omitted in the S-box. 
 ******************************************************************************/
 @ void aes256_keyschedule_ffs_lut(u32* rkeys, const u8* key);
+.section .text.aes256_keyschedule_ffs_lut,"ax",%progbits
 .global aes256_keyschedule_ffs_lut
 .type   aes256_keyschedule_ffs_lut,%function
 .align 2
@@ -429,7 +440,8 @@ aes256_keyschedule_ffs_lut:
     ldr.w   r9, [r1, #20]
     ldr.w   r10, [r1, #24]
     ldr.w   r11, [r1, #28]
-    adr     r3, AES_Sbox_compact        // load the sbox LUT address in r3
+    movw    r3, #:lower16:AES_Sbox_compact
+    movt    r3, #:upper16:AES_Sbox_compact
     movw    r2, #0x01                   // 1st const
     bl      aes256_keyschedule_rfunc_0  // 1st round
     bl      aes256_keyschedule_rfunc_1  // 2nd round
@@ -544,6 +556,7 @@ aes256_keyschedule_ffs_lut:
 * Note that the round keys also include the NOTs omitted in the S-box. 
 ******************************************************************************/
 @ void aes128_keyschedule_sfs_lut(u32* rkeys, const u8* key);
+.section .text.aes128_keyschedule_sfs_lut,"ax",%progbits
 .global aes128_keyschedule_sfs_lut
 .type   aes128_keyschedule_sfs_lut,%function
 .align 2
@@ -553,7 +566,8 @@ aes128_keyschedule_sfs_lut:
     ldr     r5, [r1, #4]
     ldr     r6, [r1, #8]
     ldr     r7, [r1, #12]
-    adr     r3, AES_Sbox_compact        // load the sbox LUT address in r3
+    movw    r3, #:lower16:AES_Sbox_compact
+    movt    r3, #:upper16:AES_Sbox_compact
     movw    r2, #0x01                   // 1st const
     bl      aes128_keyschedule_rfunc    // 1st round
     movw    r2, #0x02                   // 2nd rconst
@@ -653,6 +667,7 @@ aes128_keyschedule_sfs_lut:
 * Note that the round keys also include the NOTs omitted in the S-box. 
 ******************************************************************************/
 @ void aes256_keyschedule_sfs_lut(u32* rkeys, const u8* key);
+.section .text.aes256_keyschedule_sfs_lut,"ax",%progbits
 .global aes256_keyschedule_sfs_lut
 .type   aes256_keyschedule_sfs_lut,%function
 .align 2
@@ -666,7 +681,8 @@ aes256_keyschedule_sfs_lut:
     ldr.w   r9, [r1, #20]
     ldr.w   r10, [r1, #24]
     ldr.w   r11, [r1, #28]
-    adr     r3, AES_Sbox_compact        // load the sbox LUT address in r3
+    movw    r3, #:lower16:AES_Sbox_compact
+    movt    r3, #:upper16:AES_Sbox_compact
     movw    r2, #0x01                   // 1st const
     bl      aes256_keyschedule_rfunc_0  // 1st round
     bl      aes256_keyschedule_rfunc_1  // 2nd round

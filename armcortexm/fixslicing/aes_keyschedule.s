@@ -28,6 +28,7 @@
 
 // Interleave key0 (r4-r7) and key1 (r8-r11). Preserve both input pointers
 // in r1 and r2 for the second half of AES-256, and the output cursor in r12.
+.section .text.aes_pack_key,"ax",%progbits
 .align 2
 pack_key:
     swpmv   r8, r4, r8, r4, #0x55555555, #1, r3
@@ -96,10 +97,12 @@ pack_key:
 
 // Keep the expanded planes unpermuted until all SubWord calls are complete.
 // r12 advances by one round and is preserved by aes_fixslicing_sbox.
+.section .text.aes128_key_update,"ax",%progbits
 .align 2
 aes128_xorcolumns_rotword:
     expand_key 2, 0
 
+.section .text.aes256_key_update,"ax",%progbits
 .align 2
 aes256_xorcolumns_rotword:
     expand_key 2, 32
@@ -110,6 +113,7 @@ aes256_xorcolumns:
 
 // The final subkey needs the folded affine constant. Its prefix scan
 // propagates the four omitted SubWord complements to every column.
+.section .text.aes_last_key,"ax",%progbits
 .align 2
 last_key:
     expand_key 2, 0, 0
@@ -141,10 +145,14 @@ last_key:
     stm.w   r12!, {r4-r11}
 .endm
 
+.section .text.aes_keys_inv_sr3,"ax",%progbits
 .align 2
 inv_shiftrows_3:
     mov     r1, r2
-    b       convert_odd
+    b.w     convert_odd
+
+.section .text.aes_keys_convert_odd,"ax",%progbits
+.align 2
 inv_shiftrows_1:
     mov     r1, r3
 convert_odd:
@@ -163,6 +171,7 @@ convert_odd:
     add.w   r12, r12, #32
 .endm
 
+.section .text.aes_keys_inv_sr2,"ax",%progbits
 .align 2
 inv_shiftrows_2:
     convert_key 1
@@ -250,6 +259,7 @@ inv_shiftrows_2:
     pop.w   {r4-r11, pc}
 .endm
 
+.section .text.aes128_keyschedule_ffs,"ax",%progbits
 .global aes128_keyschedule_ffs
 .type   aes128_keyschedule_ffs,%function
 .align 2
@@ -258,6 +268,7 @@ aes128_keyschedule_ffs:
     format_keys 2, 1
 .size aes128_keyschedule_ffs, .-aes128_keyschedule_ffs
 
+.section .text.aes256_keyschedule_ffs,"ax",%progbits
 .global aes256_keyschedule_ffs
 .type   aes256_keyschedule_ffs,%function
 .align 2
@@ -266,6 +277,7 @@ aes256_keyschedule_ffs:
     format_keys 3, 1
 .size aes256_keyschedule_ffs, .-aes256_keyschedule_ffs
 
+.section .text.aes128_keyschedule_sfs,"ax",%progbits
 .global aes128_keyschedule_sfs
 .type   aes128_keyschedule_sfs,%function
 .align 2
@@ -274,6 +286,7 @@ aes128_keyschedule_sfs:
     format_keys 4, 0
 .size aes128_keyschedule_sfs, .-aes128_keyschedule_sfs
 
+.section .text.aes256_keyschedule_sfs,"ax",%progbits
 .global aes256_keyschedule_sfs
 .type   aes256_keyschedule_sfs,%function
 .align 2

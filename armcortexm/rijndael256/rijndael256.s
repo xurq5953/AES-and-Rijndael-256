@@ -6,7 +6,7 @@
 .syntax unified
 .cpu cortex-m4
 .thumb
-.text
+.section .text.rijndael256_encrypt,"ax",%progbits
 
 @ The input contains eight columns. After the transpose, plane p in
 @ r4+p holds bit 7-p of byte (row r, column c) at position 8*r + 7-c.
@@ -465,6 +465,7 @@ rijndael256_encrypt:
     finish  r4, r1, r14, 0
 .endm
 
+.section .text.rijndael256_sub_word,"ax",%progbits
 .balign 4
 .Lsub_word:
     stm.w   r12, {r4-r11}
@@ -473,10 +474,12 @@ rijndael256_encrypt:
     ldrd    r12, lr, [sp, #0]
     bx      lr
 
+.section .text.rijndael256_advance4,"ax",%progbits
 .balign 4
 .Ladvance4:
     advance_group 4
 
+.section .text.rijndael256_advance6,"ax",%progbits
 .balign 4
 .Ladvance6:
     advance_group 6
@@ -560,6 +563,7 @@ rijndael256_encrypt:
     bx      lr
 .endm
 
+.section .text.rijndael256_advance8,"ax",%progbits
 .balign 4
 .Lfirst8:
     strd    r12, lr, [sp, #0]
@@ -626,6 +630,7 @@ rijndael256_encrypt:
     bx      lr
 .endm
 
+.section .text.rijndael256_store4,"ax",%progbits
 .balign 4
 .Lstore4:
     store_pair 0
@@ -671,6 +676,7 @@ rijndael256_encrypt:
     bx      lr
 .endm
 
+.section .text.rijndael256_join6,"ax",%progbits
 .balign 4
 .Ljoin6:
     join_groups 0
@@ -719,6 +725,7 @@ rijndael256_encrypt:
     .endr
 .endm
 
+.section .text.rijndael256_keyschedule_128,"ax",%progbits
 .balign 4
 .global rijndael256_keyschedule_128
 .type rijndael256_keyschedule_128,%function
@@ -779,9 +786,10 @@ rijndael256_keyschedule_128:
     advance .Ladvance4, 0xef
     complete4 .Lstore4, 0xc5
     sub.w   r12, r12, #480
-    b       .Lfirst_key
+    b.w     .Lfirst_key
 .size rijndael256_keyschedule_128, .-rijndael256_keyschedule_128
 
+.section .text.rijndael256_keyschedule_192,"ax",%progbits
 .balign 4
 .global rijndael256_keyschedule_192
 .type rijndael256_keyschedule_192,%function
@@ -841,9 +849,10 @@ rijndael256_keyschedule_192:
     advance .Ladvance6, 0x63, 0xfc
     bl      .Ljoin6
     sub.w   r12, r12, #480
-    b       .Lfirst_key
+    b.w     .Lfirst_key
 .size rijndael256_keyschedule_192, .-rijndael256_keyschedule_192
 
+.section .text.rijndael256_keyschedule_256,"ax",%progbits
 .balign 4
 .global rijndael256_keyschedule_256
 .type rijndael256_keyschedule_256,%function
@@ -877,11 +886,12 @@ rijndael256_keyschedule_256:
     mvn.w   r11, r11
     stm.w   r12, {r4-r11}
     sub.w   r12, r12, #448
-    @ Fall through to the common output path.
+    b.w     .Lfirst_key
 .size rijndael256_keyschedule_256, .-rijndael256_keyschedule_256
 
 @ The ordinary output path complemented planes 1, 2, 6 and 7.
 @ Undo the bias for K0 only, and rotate its four rows at the same time.
+.section .text.rijndael256_first_key,"ax",%progbits
 .balign 4
 .Lfirst_key:
     ldm.w   r12, {r4-r11}

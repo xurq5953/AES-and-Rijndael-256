@@ -30,7 +30,7 @@
 .if BSR_USE_M4F
     .fpu fpv4-sp-d16
 .endif
-.text
+.section .text.aes256_encrypt,"ax",%progbits
 
 .macro swpmv out0, out1, in0, in1, m, n, tmp
     eor     \tmp, \in1, \in0, lsr #\n
@@ -421,14 +421,20 @@
 .type aes256_encrypt,%function
 aes256_encrypt:
     addw    r3, r1, #(14 * 128 - 4)
-    b       .Lstart
+    b.w     .Lstart
 .size aes256_encrypt, .-aes256_encrypt
 
+.section .text.aes128_encrypt,"ax",%progbits
 .align 2
 .global aes128_encrypt
 .type aes128_encrypt,%function
 aes128_encrypt:
     addw    r3, r1, #(10 * 128 - 4)
+    b.w     .Lstart
+.size aes128_encrypt, .-aes128_encrypt
+
+.section .text.aes_barrel_rounds,"ax",%progbits
+.balign 4
 .Lstart:
     push.w  {r0, r4-r11, lr}
     sub.w   sp, sp, #152
@@ -1154,5 +1160,3 @@ mixcolumns:
     output_pair 24
     add     sp, #156
     pop.w   {r4-r11, pc}
-.size aes128_encrypt, .-aes128_encrypt
-.balign 4

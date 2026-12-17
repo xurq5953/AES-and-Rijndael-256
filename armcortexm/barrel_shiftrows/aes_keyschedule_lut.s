@@ -18,7 +18,7 @@
 
 .syntax unified
 .thumb
-.text
+.section .rodata.aes_barrel_sbox,"a",%progbits
 
 /******************************************************************************
 * LUT of the AES Sbox used in the key schedule.
@@ -112,7 +112,8 @@ AES_Sbox_compact:
 @ Compute SubWord(RotWord(src)) in lr. The upper six bits of each
 @ byte select a word and the low two bits select its byte by shifting.
 .macro rot_sub_word src
-    adr.w   r3, AES_Sbox_compact
+    movw    r3, #:lower16:AES_Sbox_compact
+    movt    r3, #:upper16:AES_Sbox_compact
     mov.w   r2, #24
     ubfx    lr, \src, #10, #6
     and.w   r1, r2, \src, lsr #5
@@ -135,6 +136,7 @@ AES_Sbox_compact:
     bfi     lr, r12, #24, #8
 .endm
 
+.section .text.aes256_keyschedule_lut,"ax",%progbits
 .align 2
 .global aes256_keyschedule_lut
 .type aes256_keyschedule_lut,%function
@@ -186,13 +188,15 @@ aes256_keyschedule_lut:
     key_row r12, r1, 0, \flip
 .endm
 
+.section .text.aes128_keyschedule_lut,"ax",%progbits
 .align 2
 .global aes128_keyschedule_lut
 .type aes128_keyschedule_lut,%function
 aes128_keyschedule_lut:
     push.w  {r4-r10, lr}
     ldm.w   r1, {r4-r7}
-    adr.w   r3, AES_Sbox_compact
+    movw    r3, #:lower16:AES_Sbox_compact
+    movt    r3, #:upper16:AES_Sbox_compact
     mov.w   r8, #24
     mov.w   r2, #0x01010101
     emit_128 and.w
