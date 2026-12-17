@@ -1,16 +1,17 @@
-/******************************************************************************
-* ARM assembly implementations of the AES-128 and AES-256 key schedule to
-* match fixslicing.
-* Note that those implementations are fully bitsliced and do not rely on any
-* Look-Up Table (LUT).
-*
-* See the paper at https://eprint.iacr.org/2020/1123.pdf for more details.
-*
-* @author   Alexandre Adomnicai, Nanyang Technological University, Singapore
-*           alexandre.adomnicai@ntu.edu.sg
-*
-* @date     October 2020
-******************************************************************************/
+/*
+ * ARM assembly implementations of the AES-128 and AES-256 key schedule to
+ * match fixslicing.
+ * Note that those implementations are fully bitsliced and do not rely on any
+ * Look-Up Table (LUT).
+ *
+ * See the paper at https://eprint.iacr.org/2020/1123.pdf for more details.
+ *
+ * Original implementation by Alexandre Adomnicai (October 2020).
+ * Optimizations by Runqing Xu et al. (2026).
+ *
+ * SPDX-License-Identifier: MIT
+ * See LICENSE for copyright and license information.
+ */
 
 .syntax unified
 .thumb

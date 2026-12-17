@@ -1,15 +1,16 @@
-/******************************************************************************
-* Assembly implementations of the AES-128 and AES-256 key schedules to match
-* the barrel-shiftrows representation. Note that those implementations rely on
-* Look-Up Tables (LUT).
-*
-* See the paper at https://eprint.iacr.org/2020/1123.pdf for more details.
-*
-* @author   Alexandre Adomnicai, Nanyang Technological University, Singapore
-*           alexandre.adomnicai@ntu.edu.sg
-*
-* @date     August 2020
-******************************************************************************/
+/*
+ * Assembly implementations of the AES-128 and AES-256 key schedules to match
+ * the barrel-shiftrows representation. Note that those implementations rely on
+ * Look-Up Tables (LUT).
+ *
+ * See the paper at https://eprint.iacr.org/2020/1123.pdf for more details.
+ *
+ * Original implementation by Alexandre Adomnicai (August 2020).
+ * Optimizations by Runqing Xu et al. (2026).
+ *
+ * SPDX-License-Identifier: MIT
+ * See LICENSE for copyright and license information.
+ */
 
 @ Little-endian Cortex-M4, word-aligned key and output.
 @ r0 = 352 or 480 words of round keys, r1 = 16 or 32 bytes of key.

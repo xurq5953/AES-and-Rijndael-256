@@ -1,16 +1,17 @@
-/******************************************************************************
-* Assembly fixsliced implementation of AES-128 and AES-256 (encryption only).
-*
-* Fully-fixsliced implementation runs faster than the semi-fixsliced variant
-* at the cost of a larger code size.
-*
-* See the paper at https://eprint.iacr.org/2020/1123.pdf for more details.
-*
-* @author   Alexandre Adomnicai, Nanyang Technological University, Singapore
-*           alexandre.adomnicai@ntu.edu.sg
-*
-* @date     October 2020
-******************************************************************************/
+/*
+ * Assembly fixsliced implementation of AES-128 and AES-256 (encryption only).
+ *
+ * Fully-fixsliced implementation runs faster than the semi-fixsliced variant
+ * at the cost of a larger code size.
+ *
+ * See the paper at https://eprint.iacr.org/2020/1123.pdf for more details.
+ *
+ * Original implementation by Alexandre Adomnicai (October 2020).
+ * Optimizations by Runqing Xu et al. (2026).
+ *
+ * SPDX-License-Identifier: MIT
+ * See LICENSE for copyright and license information.
+ */
 
 .syntax unified
 .thumb

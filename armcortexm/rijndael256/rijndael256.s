@@ -1,7 +1,13 @@
+/*
+ * Rijndael-256 implementation by Runqing Xu et al. (2026).
+ * Based on Alexandre Adomnicai's Cortex-M AES implementation (2020).
+ *
+ * SPDX-License-Identifier: MIT
+ * See LICENSE for copyright and license information.
+ */
+
 @ One 32-byte block and the table-free key schedule.
 @ Rijndael with Nb = 8, Nk = 4, 6 or 8 and 14 rounds. Little-endian Arm Cortex-M4.
-@ Derived from the local AES implementation based on Alexandre Adomnicai's
-@ Cortex-M code (https://eprint.iacr.org/2020/1123) and the size114 S-box.
 
 .syntax unified
 .cpu cortex-m4

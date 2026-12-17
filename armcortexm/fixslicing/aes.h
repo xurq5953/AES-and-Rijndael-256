@@ -1,3 +1,11 @@
+/*
+ * Original AES interface by Alexandre Adomnicai (2020).
+ * Optimized routines by Runqing Xu et al. (2026).
+ *
+ * SPDX-License-Identifier: MIT
+ * See LICENSE for copyright and license information.
+ */
+
 #ifndef AES_H_
 #define AES_H_
 

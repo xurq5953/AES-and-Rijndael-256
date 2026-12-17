@@ -1,14 +1,16 @@
-/******************************************************************************
-* Eight-block AES-128 and AES-256 encryption for Cortex-M4 using
-* the barrel-shiftrows representation.
-*
-* See the paper at https://eprint.iacr.org/2020/1123.pdf for more details.
-*
-* @author   Alexandre Adomnicai, Nanyang Technological University, Singapore
-*           alexandre.adomnicai@ntu.edu.sg
-*
-* @date     October 2020
-******************************************************************************/
+/*
+ * Eight-block AES-128 and AES-256 encryption for Cortex-M4 using
+ * the barrel-shiftrows representation.
+ *
+ * See the paper at https://eprint.iacr.org/2020/1123.pdf for more details.
+ *
+ * Original implementation by Alexandre Adomnicai (October 2020).
+ * Optimizations by Runqing Xu et al. (2026).
+ * MixColumns is derived from Stefan Kölbl's AES MixColumns XOR Circuits.
+ *
+ * SPDX-License-Identifier: MIT
+ * See LICENSE for copyright and license information.
+ */
 
 @ Little-endian Thumb-2 with DSP halfword packing. All buffers are word aligned.
 @ r0 = 128-byte output, r1 = expanded key, r2 = 128-byte input.

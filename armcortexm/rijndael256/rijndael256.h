@@ -1,3 +1,11 @@
+/*
+ * Rijndael-256 implementation by Runqing Xu et al. (2026).
+ * Based on Alexandre Adomnicai's Cortex-M AES implementation (2020).
+ *
+ * SPDX-License-Identifier: MIT
+ * See LICENSE for copyright and license information.
+ */
+
 #ifndef CORTEXM_RIJNDAEL256_H
 #define CORTEXM_RIJNDAEL256_H
 
